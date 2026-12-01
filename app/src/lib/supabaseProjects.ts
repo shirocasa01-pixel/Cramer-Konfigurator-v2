@@ -5,7 +5,7 @@
  * VITE_SUPABASE_ANON_KEY) und landen über Vite im Browser-Bundle — hier darf
  * deshalb nur der ANON-Key mit aktiver Row-Level-Security stehen.
  */
-import type { SupabaseClient } from '@supabase/supabase-js'
+import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js'
 import type { Draft } from '../types'
 import { friereBeimSpeichernEin, normalisiereBeimLaden } from './pricingSnapshot'
 import { isSupabaseConfigured, supabase } from './supabaseClient'
@@ -77,6 +77,101 @@ function fehlendeSpalte(message: string): string | null {
   return treffer ? treffer[1] : null
 }
 
+/**
+ * KONFLIKTSCHUTZ FÜR ENTWÜRFE (optimistisches Sperren über `updated_at`).
+ *
+ * Der Browser merkt sich je Entwurf den Zeitstempel, den er zuletzt GESEHEN hat (beim Laden,
+ * beim Speichern). Geschrieben wird nur, wenn die Zeile in Supabase noch genau diesen Stand
+ * trägt; hat zwischenzeitlich jemand anderes gespeichert, wird NICHT überschrieben, sondern
+ * ein `EntwurfKonflikt` gemeldet. Ein NEUER Entwurf (kein bekannter Stand) wird per INSERT
+ * angelegt: Ist die Nummer schon vergeben, überschreibt er keinen fremden Entwurf, sondern
+ * meldet eine Nummern-Kollision (Initialen + geräteeigener Zähler kollidieren bei 100 Beratern).
+ *
+ * Voraussetzung für den Schutz bei Änderungen ist der Trigger aus
+ * `supabase/projects-updated-at-trigger.sql` — ohne ihn bleibt `updated_at` gleich, die
+ * Prüfung greift dann nie (aber sie löst auch keinen falschen Alarm aus).
+ */
+const basisStand = new Map<string, string>()
+
+/** Speicherungen desselben Entwurfs laufen nacheinander — sonst konkurriert das Auto-Speichern mit sich selbst. */
+const warteschlange = new Map<string, Promise<unknown>>()
+
+export class EntwurfKonflikt extends Error {
+  constructor(
+    readonly art: 'geaendert' | 'nummer',
+    readonly entwurfId: string,
+    readonly von?: string,
+  ) {
+    super(
+      art === 'nummer'
+        ? `Die Entwurfsnummer ${entwurfId} ist bereits an ${von ?? 'einen anderen Berater'} vergeben.`
+        : `Entwurf ${entwurfId} wurde zwischenzeitlich von ${von ?? 'jemand anderem'} geändert.`,
+    )
+    this.name = 'EntwurfKonflikt'
+  }
+}
+
+/** Nach einem Konflikt: den Stand dieses Entwurfs neu einlesen lassen. */
+export function vergissBasis(id: string): void {
+  basisStand.delete(id)
+}
+
+function merke(row: Pick<ProjectRow, 'id' | 'updated_at'>): void {
+  if (row.updated_at) basisStand.set(row.id, row.updated_at)
+}
+
+/** Inhaltsgleich, unabhängig von der Schlüsselreihenfolge (jsonb sortiert Schlüssel um). */
+function gleichInhalt(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  const ka = Object.keys(a).filter((k) => (a as Record<string, unknown>)[k] !== undefined)
+  const kb = Object.keys(b).filter((k) => (b as Record<string, unknown>)[k] !== undefined)
+  return ka.length === kb.length && ka.every((k) => gleichInhalt((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))
+}
+
+type Schreibergebnis = { data: ProjectRow | null; error: PostgrestError | null }
+
+/**
+ * Eine Zeile ist da, obwohl der Schreibversuch nichts getroffen hat. Entweder war es unser
+ * eigener Schreibvorgang (Antwort ging verloren), oder jemand anderes war schneller.
+ */
+async function pruefeAbweichung(db: SupabaseClient, row: Record<string, unknown>, hatteBasis: boolean): Promise<Schreibergebnis> {
+  const id = row.id as string
+  const { data: roh, error } = await db.from('projects').select('*').eq('id', id).maybeSingle()
+  if (error) return { data: null, error }
+  const server = roh as ProjectRow | null
+  // Inzwischen gelöscht (z. B. Papierkorb geleert): neu anlegen wie bisher.
+  if (!server) return db.from('projects').insert(row).select().single() as unknown as Promise<Schreibergebnis>
+
+  if (gleichInhalt(server.configuration, row.configuration)) return { data: server, error: null }
+
+  const eigener =
+    server.created_by_user_id === row.created_by_user_id &&
+    (server.configuration as Draft).createdAt === (row.configuration as Draft).createdAt
+  if (!hatteBasis && eigener) {
+    // Unser früherer Schreibvorgang kam an, die Antwort nicht — jetzt als Änderung fortsetzen.
+    merke(server)
+    return schreibeEntwurf(db, row)
+  }
+  throw new EntwurfKonflikt(hatteBasis ? 'geaendert' : 'nummer', id, server.created_by_name)
+}
+
+async function schreibeEntwurf(db: SupabaseClient, row: Record<string, unknown>): Promise<Schreibergebnis> {
+  const id = row.id as string
+  const basis = basisStand.get(id)
+  if (basis) {
+    const { data, error } = await db.from('projects').update(row).eq('id', id).eq('updated_at', basis).select()
+    if (error) return { data: null, error }
+    if (data && data.length > 0) return { data: data[0] as ProjectRow, error: null }
+    return pruefeAbweichung(db, row, true)
+  }
+  const { data, error } = await db.from('projects').insert(row).select().single()
+  if (!error) return { data: data as ProjectRow, error: null }
+  if (error.code !== '23505') return { data: null, error }
+  return pruefeAbweichung(db, row, false)
+}
+
 export interface SaveProjectInput {
   configuration: Draft
   projectName?: string
@@ -109,7 +204,7 @@ function toProjectRow(input: SaveProjectInput): Omit<ProjectRow, 'created_at' | 
 
 /**
  * Speichert einen offenen Entwurf oder einen abgeschlossenen Auftrag
- * (Upsert über `configuration.id`).
+ * (neu: INSERT, bekannt: UPDATE gegen den zuletzt gesehenen `updated_at` — siehe oben).
  *
  * ENTWURF vs. AUFTRAG: Die Unterscheidung hängt an `finalizedAt` im Entwurf, das
  * zugleich in die Spalte `finalized_at` geschrieben wird. Ein Auftrag bekommt beim
@@ -122,20 +217,35 @@ function toProjectRow(input: SaveProjectInput): Omit<ProjectRow, 'created_at' | 
  * davon nicht, wird sie verworfen und der Schreibvorgang wiederholt, statt das
  * Speichern komplett scheitern zu lassen.
  */
-export async function saveProject(input: SaveProjectInput): Promise<ProjectRow> {
+export function saveProject(input: SaveProjectInput, db?: SupabaseClient): Promise<ProjectRow> {
+  const id = input.configuration.id
+  const vorher = warteschlange.get(id) ?? Promise.resolve()
+  const lauf = vorher.then(
+    () => schreibe(input, db ?? client()),
+    () => schreibe(input, db ?? client()),
+  )
+  const aufraeumen = () => {
+    if (warteschlange.get(id) === lauf) warteschlange.delete(id)
+  }
+  warteschlange.set(id, lauf)
+  lauf.then(aufraeumen, aufraeumen)
+  return lauf
+}
+
+async function schreibe(input: SaveProjectInput, db: SupabaseClient): Promise<ProjectRow> {
   const eingefroren = friereBeimSpeichernEin(input.configuration)
   const row: Record<string, unknown> = { ...toProjectRow({ ...input, configuration: eingefroren }) }
   for (const spalte of unbekannteSpalten) delete row[spalte]
 
   // Höchstens ein Durchgang je optionaler Spalte, danach ist Schluss.
   for (let versuch = 0; versuch <= OPTIONALE_SPALTEN.length; versuch++) {
-    const { data, error } = await client()
-      .from('projects')
-      .upsert(row, { onConflict: 'id' })
-      .select()
-      .single()
+    const { data, error } = await schreibeEntwurf(db, row)
 
-    if (!error) return data as ProjectRow
+    if (!error && data) {
+      merke(data)
+      return data
+    }
+    if (!error) break
 
     const spalte = fehlendeSpalte(error.message)
     const verzichtbar =
@@ -184,6 +294,7 @@ export async function loadProject(projectId: string): Promise<Draft> {
     .single()
 
   if (error) throw error
+  merke(data as ProjectRow)
   return ausProjectRow(data as ProjectRow)
 }
 
@@ -199,13 +310,26 @@ export async function loadProject(projectId: string): Promise<Draft> {
  * Regel gehört in die Datenbank, nicht in eine Client-Abfrage.
  */
 export async function getAllProjects(): Promise<Draft[]> {
-  const { data, error } = await client()
-    .from('projects')
-    .select('*')
-    .order('updated_at', { ascending: false })
-
-  if (error) throw error
-  return (data ?? []).map((row) => ausProjectRow(row as ProjectRow))
+  // PostgREST liefert höchstens 1000 Zeilen je Abfrage — ohne Seitenlogik verschwänden bei
+  // ~100 Beratern still die ältesten Entwürfe aus der Übersicht (und aus der Nummernprüfung).
+  const SEITE = 1000
+  const alle = new Map<string, ProjectRow>()
+  for (let von = 0; ; von += SEITE) {
+    const { data: seite, error: seitenFehler } = await client()
+      .from('projects')
+      .select('*')
+      .order('updated_at', { ascending: false })
+      .order('id', { ascending: true })
+      .range(von, von + SEITE - 1)
+    if (seitenFehler) throw seitenFehler
+    for (const row of (seite ?? []) as ProjectRow[]) alle.set(row.id, row)
+    if (!seite || seite.length < SEITE) break
+  }
+  const zeilen = [...alle.values()]
+  // Nur merken, was noch unbekannt ist: ein erneutes Laden der Liste darf den Stand eines
+  // gerade offenen Entwurfs nicht auf fremde Änderungen vorspulen (sonst wäre der Schutz weg).
+  for (const row of zeilen) if (!basisStand.has(row.id)) merke(row)
+  return zeilen.map(ausProjectRow)
 }
 
 /**
@@ -315,6 +439,7 @@ export async function shareProject(projectId: string, shareWithId: string): Prom
     .single()
 
   if (error) throw error
+  merke(data as ProjectRow)
   return data as ProjectRow
 }
 
@@ -339,5 +464,6 @@ export async function unshareProject(projectId: string, shareWithId: string): Pr
     .single()
 
   if (error) throw error
+  merke(data as ProjectRow)
   return data as ProjectRow
 }

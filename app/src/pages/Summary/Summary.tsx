@@ -55,6 +55,8 @@ export default function SummaryPage() {
   const { draft, updateDraft, finalizeDraft, cloudSaving } = useDraft()
   const navigate = useNavigate()
   const [scanOpen, setScanOpen] = useState(false)
+  // PDF-Erzeugung dauert (Skizzen werden gerastert) — ein zweiter Klick darf keine zweite starten.
+  const [pdfLaeuft, setPdfLaeuft] = useState(false)
   const t = useTexte('abschluss')
 
   const onScanReceived = useCallback(
@@ -90,11 +92,21 @@ export default function SummaryPage() {
     draft?.artikelnummer?.trim() ? null : 'Artikelnummer',
   ].filter((f): f is string => f !== null)
 
+  async function erzeugePdf() {
+    if (!draft || pdfLaeuft) return
+    setPdfLaeuft(true)
+    try {
+      await downloadPdf(draft)
+    } finally {
+      setPdfLaeuft(false)
+    }
+  }
+
   async function handleSendToAv() {
     if (!draft) return
-    if (avFehlend.length > 0) return
+    if (avFehlend.length > 0 || pdfLaeuft) return
     // Erst das PDF fertig erzeugen (Skizzen werden gerastert), dann das Mailprogramm öffnen.
-    await downloadPdf(draft)
+    await erzeugePdf()
     const to = support.contacts[0]?.value ?? 'av@cramer.de'
     const subject = encodeURIComponent(`AV-Übergabe ${draft.id} · ${draft.orderNumber}`)
     const body = encodeURIComponent(
@@ -104,8 +116,9 @@ export default function SummaryPage() {
   }
 
   async function handleFinalize() {
-    await finalizeDraft()
-    navigate('/', { replace: true })
+    // Nur bei geglücktem Speichern zurück zur Übersicht — sonst bliebe ein Fehlschlag unbemerkt
+    // und der Berater verließe die Seite im Glauben, der Auftrag sei abgeschlossen.
+    if (await finalizeDraft()) navigate('/', { replace: true })
   }
 
   return (
@@ -306,13 +319,13 @@ export default function SummaryPage() {
           <Button variant="ghost" onClick={() => navigate('/fronts')}>
             Zurück
           </Button>
-          <Button variant="ghost" onClick={() => void downloadPdf(draft)}>
-            PDF herunterladen
+          <Button variant="ghost" onClick={() => void erzeugePdf()} disabled={pdfLaeuft}>
+            {pdfLaeuft ? 'PDF wird erstellt …' : 'PDF herunterladen'}
           </Button>
           <Button
             variant="ghost"
             onClick={handleSendToAv}
-            disabled={avFehlend.length > 0}
+            disabled={avFehlend.length > 0 || pdfLaeuft}
             title={
               avFehlend.length > 0
                 ? `Für die AV-Übergabe fehlt noch: ${avFehlend.join(' und ')}.`

@@ -38,7 +38,8 @@
     "data:migrate-ue9-nachtrag": "node scripts/migrate-ueberarbeitung-9-nachtrag.js",
     "ue9b:test": "node scripts/check-ueberarbeitung-9-nachtrag.js",
     "durchgriff:test": "node scripts/check-stammdaten-durchgriff.js",
-    "ue10:test": "node scripts/check-ueberarbeitung-10.js"
+    "ue10:test": "node scripts/check-ueberarbeitung-10.js",
+    "haertung:test": "node scripts/check-haertung.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.112.4",

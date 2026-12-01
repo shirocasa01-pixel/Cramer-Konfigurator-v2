@@ -1,0 +1,613 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CRAMER PLANER · Projektabschluss &amp; Übergabe</title>
+<style>
+  :root {
+    --elfenbein: #f5f1ea;
+    --papier: #fbf9f5;
+    --tinte: #1f1d1a;
+    --tinte-2: #5f594f;
+    --linie: #d8d0c2;
+    --eiche: #9a6a3c;
+    --eiche-dunkel: #6f4a27;
+    --nacht: #1b1916;
+    --nacht-2: #2a2723;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    --sans: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #0f0e0c; overflow: hidden; }
+  body { font-family: var(--sans); color: var(--tinte); -webkit-font-smoothing: antialiased; }
+
+  /* Bühne: feste Fläche 1920 × 1080 (16:9), wird per Skript auf das Fenster skaliert */
+  .rahmen { position: fixed; inset: 0; overflow: hidden; }
+  .buehne { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; margin: -540px 0 0 -960px; transform-origin: center center; overflow: hidden; background: var(--elfenbein); }
+
+  .folie {
+    position: absolute; inset: 0; padding: 96px 128px 120px;
+    display: flex; flex-direction: column;
+    background: var(--elfenbein);
+    opacity: 0; visibility: hidden; transform: translateX(40px);
+    transition: opacity .5s ease, transform .5s ease, visibility 0s linear .5s;
+  }
+  .folie.vor { transform: translateX(-40px); }
+  .folie.aktiv { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+  .folie.dunkel { background: var(--nacht); color: #f1ebe0; }
+  @media (prefers-reduced-motion: reduce) { .folie { transition: none; transform: none; } }
+
+  /* Feine Architekturlinien in den Ecken */
+  .folie::before, .folie::after { content: ""; position: absolute; width: 64px; height: 64px; border: 0 solid var(--linie); pointer-events: none; }
+  .folie::before { top: 40px; left: 40px; border-top-width: 2px; border-left-width: 2px; }
+  .folie::after { right: 40px; bottom: 40px; border-right-width: 2px; border-bottom-width: 2px; }
+  .folie.dunkel::before, .folie.dunkel::after { border-color: #4a443b; }
+
+  .marke { font-family: var(--sans); letter-spacing: .32em; text-transform: uppercase; font-size: 22px; color: var(--eiche); font-weight: 600; margin-bottom: 22px; }
+  .dunkel .marke { color: #c79a68; }
+  h1, h2 { font-family: var(--serif); font-weight: 500; letter-spacing: -.01em; }
+  h2 { font-size: 76px; line-height: 1.08; margin-bottom: 20px; max-width: 1500px; }
+  .lead { font-size: 34px; line-height: 1.45; color: var(--tinte-2); max-width: 1450px; }
+  .dunkel .lead { color: #cfc6b6; }
+  h3 { font-family: var(--serif); font-weight: 600; font-size: 38px; line-height: 1.15; margin-bottom: 14px; }
+  p, li { font-size: 28px; line-height: 1.45; }
+  .klein { font-size: 22px; color: var(--tinte-2); line-height: 1.4; }
+  .eiche { color: var(--eiche); }
+  .kasten { background: var(--papier); border: 2px solid var(--linie); border-radius: 6px; padding: 34px 38px; }
+  .kasten.dunkelkasten { background: var(--nacht-2); border-color: #46403a; color: #f1ebe0; }
+  .raster { display: grid; gap: 28px; }
+  .fuss { margin-top: auto; padding-top: 28px; }
+
+  ul.strich { list-style: none; }
+  ul.strich li { position: relative; padding-left: 38px; margin-bottom: 12px; }
+  ul.strich li::before { content: ""; position: absolute; left: 0; top: .72em; width: 22px; height: 2px; background: var(--eiche); }
+  .dunkel ul.strich li::before { background: #c79a68; }
+
+  /* Wortmarke wie in der Anwendung */
+  .wortmarke { font-family: var(--sans); text-transform: uppercase; letter-spacing: .34em; }
+  .wortmarke b { font-weight: 700; } .wortmarke span { font-weight: 300; margin-left: .45em; }
+
+  /* Folie 1 */
+  .titel { justify-content: center; }
+  .titel .wortmarke { font-size: 128px; line-height: 1.05; margin: 8px 0 34px; }
+  .titel .linie { width: 220px; height: 3px; background: #c79a68; margin: 8px 0 38px; }
+  .titel .unter { font-family: var(--serif); font-size: 46px; color: #e5dccb; max-width: 1300px; line-height: 1.3; }
+  .titel .absender { position: absolute; left: 128px; bottom: 104px; font-size: 26px; letter-spacing: .06em; color: #b9ae9b; }
+  .titel .absender strong { color: #f1ebe0; font-weight: 600; }
+
+  /* Folie 2 */
+  .vn { display: grid; grid-template-columns: 1fr 90px 1fr; align-items: stretch; gap: 0; margin: 28px 0 0; }
+  .vn .pfeil { display: grid; place-items: center; font-size: 60px; color: var(--eiche); }
+  .kennzahlen { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; margin-top: 34px; }
+  .zahl { border-top: 3px solid var(--eiche); padding-top: 14px; }
+  .zahl strong { display: block; font-family: var(--serif); font-size: 76px; font-weight: 500; line-height: 1; }
+  .zahl span { font-size: 24px; color: var(--tinte-2); }
+
+  /* Folie 3 */
+  .ablauf { display: grid; grid-template-columns: repeat(7, 1fr); gap: 0; margin: 22px 0 30px; position: relative; }
+  .ablauf::before { content: ""; position: absolute; left: 6%; right: 6%; top: 33px; height: 2px; background: var(--linie); }
+  .schritt { text-align: center; position: relative; padding: 0 6px; }
+  .schritt i { width: 68px; height: 68px; border-radius: 50%; background: var(--elfenbein); border: 2px solid var(--eiche); color: var(--eiche-dunkel); font: 600 30px/64px var(--serif); display: block; margin: 0 auto 14px; }
+  .schritt b { display: block; font-size: 26px; margin-bottom: 4px; }
+  .schritt span { font-size: 20px; line-height: 1.3; color: var(--tinte-2); display: block; }
+  .vier { grid-template-columns: repeat(4, 1fr); }
+  .vier .kasten { padding: 28px 28px; }
+  .vier h3 { font-size: 32px; }
+  .vier p { font-size: 23px; line-height: 1.42; }
+
+  /* Folie 4 */
+  .zweispaltig { display: grid; grid-template-columns: 1fr 760px; gap: 70px; align-items: center; flex: 1; }
+  .blatt { width: 100%; height: auto; filter: drop-shadow(0 14px 28px rgba(60,40,15,.18)); }
+
+  /* Folie 5 */
+  .stamm { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; margin-top: 18px; flex: 1; }
+  .teile { display: grid; gap: 14px; align-content: start; }
+  .teil { display: grid; grid-template-columns: 62px 1fr; gap: 18px; align-items: baseline; padding: 14px 0; border-bottom: 2px solid var(--linie); }
+  .teil b { font: 600 24px var(--serif); color: var(--eiche); }
+  .teil strong { font-size: 28px; } .teil span { display: block; font-size: 22px; color: var(--tinte-2); line-height: 1.35; }
+  .nummer { font-family: var(--serif); font-size: 112px; letter-spacing: .02em; text-align: center; margin: 4px 0 10px; }
+  .nummer em { font-style: normal; color: var(--eiche); padding: 0 8px; }
+  .nummern-erkl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; text-align: center; }
+  .nummern-erkl div { border-top: 3px solid var(--eiche); padding-top: 10px; font-size: 22px; line-height: 1.35; }
+  .nummern-erkl b { display: block; font-size: 25px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+  .chip { border: 2px solid var(--linie); background: var(--papier); border-radius: 40px; padding: 6px 18px; font-size: 21px; }
+
+  /* Folie 6 */
+  .rollen { grid-template-columns: 1fr 1fr; margin-top: 18px; }
+  .rolle li { font-size: 25px; margin-bottom: 8px; }
+  .rolle .kopf { display: flex; align-items: center; gap: 18px; margin-bottom: 18px; }
+  .rolle .kopf i { width: 64px; height: 64px; border-radius: 50%; background: var(--eiche); color: #fff; display: grid; place-items: center; font: 600 32px var(--serif); font-style: normal; }
+  .schutz { margin-top: 26px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 22px; }
+  .schutz div { border-left: 3px solid var(--eiche); padding-left: 18px; font-size: 22px; line-height: 1.38; }
+  .schutz b { display: block; font-size: 24px; margin-bottom: 3px; }
+
+  /* Folie 7 */
+  .kette { display: grid; grid-template-columns: 1fr 120px 1fr 120px 1fr; align-items: center; margin-top: 30px; }
+  .kette .pf { text-align: center; font-size: 54px; color: var(--eiche); }
+  .kette .kasten { height: 100%; }
+  .kette .kasten.mitte, .kette .kasten.rechts { padding-top: 28px; }
+  .icon { display: block; width: 76px; height: 76px; margin-bottom: 14px; }
+  .tag { display: inline-block; font-size: 20px; letter-spacing: .14em; text-transform: uppercase; color: var(--eiche-dunkel); font-weight: 600; margin-bottom: 8px; }
+  .kette p { font-size: 24px; line-height: 1.42; }
+  .kette ul.strich li { font-size: 24px; margin-bottom: 8px; }
+
+  /* Folie 8 */
+  .dreier { grid-template-columns: 1fr 1fr 1fr; margin-top: 22px; }
+  .dreier .kasten { padding: 26px 30px; }
+  .dreier li, .dreier p { font-size: 23px; line-height: 1.4; }
+  .dreier li { margin-bottom: 9px; }
+  .dreier h3 { font-size: 34px; }
+  .dreier .betont { border-color: var(--eiche); border-width: 3px; }
+  .preis { font-family: var(--serif); font-size: 54px; line-height: 1; margin: 6px 0 10px; }
+  .preis small { font: 400 24px var(--sans); color: var(--tinte-2); }
+
+  /* Folie 9 */
+  .optionen { grid-template-columns: 1fr 1fr; margin-top: 22px; flex: 1; }
+  .optionen .kasten { padding: 38px 42px; display: flex; flex-direction: column; }
+  .optionen .buchst { font: 600 120px/1 var(--serif); color: var(--eiche); margin-bottom: 6px; }
+  .optionen li { font-size: 25px; margin-bottom: 10px; }
+  .optionen .eignung { margin-top: auto; padding-top: 18px; border-top: 2px solid var(--linie); font-size: 23px; color: var(--tinte-2); }
+
+  /* Folie 10 */
+  .ausblick { grid-template-columns: repeat(3, 1fr); margin-top: 20px; gap: 22px; }
+  .ausblick .kasten { padding: 24px 28px; }
+  .ausblick h3 { font-size: 31px; }
+  .ausblick p { font-size: 22px; line-height: 1.42; }
+  .ausblick .nr { font: 500 44px var(--serif); color: var(--eiche); line-height: 1; margin-bottom: 8px; }
+
+  /* Folie 11 */
+  .abschluss { justify-content: center; }
+  .abschluss h2 { font-size: 100px; color: #f6efe2; }
+  .gegeben { display: grid; grid-template-columns: repeat(4, 1fr); gap: 26px; margin: 40px 0 38px; max-width: 1640px; }
+  .gegeben div { border-top: 3px solid #c79a68; padding-top: 14px; }
+  .gegeben b { display: block; font: 600 32px var(--serif); margin-bottom: 6px; color: #f6efe2; }
+  .gegeben span { font-size: 23px; color: #cfc6b6; line-height: 1.4; display: block; }
+  .kontakt { font-size: 30px; color: #e5dccb; line-height: 1.6; }
+  .kontakt strong { color: #fff; }
+  .offen-eintragen { color: #e8b86a; border-bottom: 2px dashed #e8b86a; }
+
+  /* Bedienung */
+  .leiste { position: fixed; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.08); z-index: 5; }
+  .leiste i { display: block; height: 100%; width: 0; background: var(--eiche); transition: width .4s ease; }
+  .zaehler { position: absolute; right: 128px; bottom: 54px; font: 500 24px var(--sans); letter-spacing: .12em; color: var(--tinte-2); z-index: 3; }
+  .dunkel .zaehler { color: #9d9384; }
+  .folie .fusszeile { position: absolute; left: 128px; bottom: 54px; font-size: 20px; letter-spacing: .26em; text-transform: uppercase; color: #a79e8f; }
+  .knopf { position: fixed; top: 14px; z-index: 6; width: 46px; height: 46px; border-radius: 50%; border: 1px solid rgba(255,255,255,.25); background: rgba(20,18,15,.55); color: #fff; font-size: 22px; cursor: pointer; opacity: 0; transition: opacity .25s; }
+  body:hover .knopf, .knopf:focus-visible { opacity: .8; }
+  .knopf:hover { opacity: 1; }
+  #zurueck { left: 14px; } #weiter { right: 14px; } #voll { right: 70px; font-size: 18px; }
+  .hilfe { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 6; background: rgba(20,18,15,.8); color: #f1ebe0; padding: 8px 18px; border-radius: 30px; font-size: 14px; letter-spacing: .04em; opacity: 0; transition: opacity .4s; pointer-events: none; }
+  .hilfe.zeigen { opacity: 1; }
+  :focus-visible { outline: 3px solid #e8b86a; outline-offset: 3px; }
+
+  @media print {
+    @page { size: 1920px 1080px; margin: 0; }
+    html, body { overflow: visible; height: auto; background: #fff; }
+    .rahmen { position: static; overflow: visible; }
+    .buehne { position: static; margin: 0; transform: none !important; height: auto; overflow: visible; }
+    .folie { position: relative; inset: auto; width: 1920px; height: 1080px; opacity: 1; visibility: visible; transform: none; page-break-after: always; break-after: page; }
+    .leiste, .knopf, .hilfe { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="rahmen">
+  <div class="buehne" id="buehne" role="region" aria-roledescription="Präsentation" aria-label="CRAMER PLANER Übergabe">
+
+    <!-- 1 · TITEL -->
+    <section class="folie dunkel titel" aria-label="Titel">
+      <div class="marke">Projektabschluss &amp; Übergabe</div>
+      <div class="wortmarke" role="heading" aria-level="1"><b>Cramer</b><span>Planer</span></div>
+      <div class="linie"></div>
+      <p class="unter">Der digitale Konfigurator für die Beratung — vom Wunschmöbel bis zur fertigen Übergabe an die Arbeitsvorbereitung.</p>
+      <div class="absender">Entwickelt für <strong>Cramer Möbel + Design</strong> von <strong>Sarib Khan &amp; Johannes Wassermann</strong> · Dezember 2026</div>
+      <div class="zaehler">01 / 11</div>
+    </section>
+
+    <!-- 2 · ZIEL & ERGEBNIS -->
+    <section class="folie" aria-label="Projektziel und Ergebnis">
+      <div class="marke">Projektziel &amp; Ergebnis</div>
+      <h2>Vom Zettel zum geführten Konfigurator.</h2>
+      <p class="lead">Beratung und Arbeitsvorbereitung sprechen jetzt dieselbe Sprache: Was der Berater im Kundengespräch festlegt, kommt vollständig und geprüft in der Fertigung an.</p>
+      <div class="vn">
+        <div class="kasten">
+          <div class="tag">Vorher</div>
+          <ul class="strich">
+            <li>Planung und Übergabe in Handarbeit</li>
+            <li>Maße und Preise von Hand nachgeschlagen</li>
+            <li>Fehler fallen erst spät auf — oft erst in der Arbeitsvorbereitung</li>
+          </ul>
+        </div>
+        <div class="pfeil" aria-hidden="true">→</div>
+        <div class="kasten" style="border-color:var(--eiche);border-width:3px">
+          <div class="tag">Jetzt</div>
+          <ul class="strich">
+            <li>Geführter Ablauf in 7 Schritten — nur, was zusammenpasst, lässt sich wählen</li>
+            <li>Preis berechnet sich automatisch und ist je Position nachvollziehbar</li>
+            <li>Zeichnung und Übergabe-PDF entstehen auf Knopfdruck</li>
+          </ul>
+        </div>
+      </div>
+      <div class="kennzahlen">
+        <div class="zahl"><strong>7</strong><span>Schritte vom Entwurf bis zum Abschluss</span></div>
+        <div class="zahl"><strong>220</strong><span>Artikel in der Stammdatenverwaltung</span></div>
+        <div class="zahl"><strong>2.090</strong><span>hinterlegte Preiszeilen (Preisliste 06/2026)</span></div>
+        <div class="zahl"><strong>~100</strong><span>Berater, für die das System ausgelegt ist</span></div>
+      </div>
+      <div class="zaehler">02 / 11</div>
+    </section>
+
+    <!-- 3 · FUNKTIONSUMFANG -->
+    <section class="folie" aria-label="Funktionsumfang">
+      <div class="marke">Was der CRAMER PLANER heute kann</div>
+      <h2>Ein Weg — vom Entwurf bis zur Übergabe.</h2>
+      <div class="ablauf" role="list">
+        <div class="schritt" role="listitem"><i>1</i><b>Entwurf</b><span>Kunde, Auftrag, Filiale</span></div>
+        <div class="schritt" role="listitem"><i>2</i><b>Produkt</b><span>Möbelfamilie &amp; Programm</span></div>
+        <div class="schritt" role="listitem"><i>3</i><b>Maße</b><span>Höhe, Breite, Tiefe, Korpi</span></div>
+        <div class="schritt" role="listitem"><i>4</i><b>Material</b><span>Korpus &amp; Oberflächen</span></div>
+        <div class="schritt" role="listitem"><i>5</i><b>Ausstattung</b><span>Böden, Stangen, Container</span></div>
+        <div class="schritt" role="listitem"><i>6</i><b>Fronten</b><span>Türen, Schübe, Griffe</span></div>
+        <div class="schritt" role="listitem"><i>7</i><b>Abschluss</b><span>Preis, PDF, Übergabe</span></div>
+      </div>
+      <div class="raster vier">
+        <div class="kasten"><h3>Live-Skizze</h3><p>Während der Eingabe entsteht die Zeichnung mit: vier Ansichten, Maßketten, Griffe und Innenausstattung — im Vollbild beliebig vergrößerbar.</p></div>
+        <div class="kasten"><h3>Automatische Preisberechnung</h3><p>Möbel, Aufschläge, Montage und Lieferung. Jede Position zeigt, woher der Preis stammt. Fehlt ein Preis, steht „auf Anfrage" — es wird nie geraten.</p></div>
+        <div class="kasten"><h3>Korrekturen ohne Programmierer</h3><p>Preise, Texte oder Artikel lassen sich im Admin-Bereich ändern. Die Änderung liegt als „Korrektur" über dem Grundstand und gilt sofort für alle.</p></div>
+        <div class="kasten"><h3>AV-Übergabe als PDF</h3><p>Zeichnung im Format der Cramer-AV-Vorlage, dahinter alle Daten. Mit Foto der Handzeichnung vom Smartphone. Der Berater trägt den Verkaufspreis selbst ein.</p></div>
+      </div>
+      <p class="klein fuss">Vollständig ausgebaut und durchgeprüft ist das Programm <strong>Refugium</strong> (Kleiderschrank). Die weiteren Programme sind im Katalog angelegt und können in gleicher Tiefe folgen.</p>
+      <div class="zaehler">03 / 11</div>
+    </section>
+
+    <!-- 4 · AV-ZEICHNUNG -->
+    <section class="folie" aria-label="Vom Entwurf zur AV-Zeichnung">
+      <div class="marke">Ergebnis für die Arbeitsvorbereitung</div>
+      <h2>Die Zeichnung, die die AV kennt.</h2>
+      <div class="zweispaltig">
+        <div>
+          <ul class="strich">
+            <li><strong>Schrank in Perspektive</strong> — mit Fronten und Griffen; offene Fächer zeigen ihr Innenleben</li>
+            <li><strong>Grundriss mit Maßketten</strong> — Gesamtbreite, Korpusbreiten, Frontbreiten, Tiefe</li>
+            <li><strong>Innenansicht</strong> — Böden, Container und Schübe mit ihren Höhen</li>
+            <li><strong>Schriftfeld wie im Original</strong> — Maße, Griff, Front, Korpus, Kunde, Auftragsnummer</li>
+          </ul>
+          <p class="klein" style="margin-top:26px">Dahinter folgen alle Angaben als Datenseiten und das Foto der Handzeichnung. Per Knopf „An AV senden" öffnet sich die E-Mail an die Arbeitsvorbereitung.</p>
+        </div>
+        <svg class="blatt" viewBox="0 0 560 396" role="img" aria-label="Schematische Darstellung der AV-Zeichnung">
+          <rect x="4" y="4" width="552" height="388" fill="#fffdf9" stroke="#1f1d1a" stroke-width="1.6"/>
+          <g fill="none" stroke="#1f1d1a" stroke-width="1" stroke-linejoin="round">
+            <line x1="240" y1="4" x2="240" y2="296"/><line x1="240" y1="112" x2="556" y2="112"/>
+            <line x1="4" y1="296" x2="556" y2="296"/>
+            <!-- Perspektive -->
+            <polygon points="34,90 164,165 198.6,145 68.6,70" fill="#fffdf9"/>
+            <polygon points="164,165 198.6,145 198.6,255 164,275" fill="#f3ede2"/>
+            <polygon points="34,90 164,165 164,275 34,200" fill="#fffdf9"/>
+            <line x1="77.3" y1="115" x2="77.3" y2="225"/><line x1="120.7" y1="140" x2="120.7" y2="250"/>
+            <line x1="68" y1="150" x2="68" y2="172" stroke-width="2.4"/><line x1="130" y1="186" x2="130" y2="208" stroke-width="2.4"/>
+            <g stroke="#9a6a3c" stroke-width="1.1"><line x1="104" y1="142" x2="104" y2="148" /></g>
+            <!-- Grundriss -->
+            <rect x="262" y="40" width="270" height="52" fill="#fffdf9"/>
+            <line x1="352" y1="40" x2="352" y2="92"/><line x1="442" y1="40" x2="442" y2="92"/>
+            <g stroke-width=".8"><line x1="262" y1="22" x2="532" y2="22"/><line x1="262" y1="16" x2="262" y2="28"/><line x1="352" y1="16" x2="352" y2="28"/><line x1="442" y1="16" x2="442" y2="28"/><line x1="532" y1="16" x2="532" y2="28"/><line x1="262" y1="104" x2="532" y2="104"/></g>
+            <!-- Innenansicht -->
+            <rect x="268" y="124" width="264" height="160" fill="#fffdf9"/>
+            <line x1="356" y1="124" x2="356" y2="284"/><line x1="444" y1="124" x2="444" y2="284"/>
+            <g stroke-width=".8"><line x1="268" y1="164" x2="356" y2="164"/><line x1="268" y1="204" x2="356" y2="204"/><line x1="268" y1="244" x2="356" y2="244"/>
+              <line x1="356" y1="150" x2="444" y2="150"/><line x1="356" y1="200" x2="444" y2="200"/><line x1="356" y1="250" x2="444" y2="250"/>
+              <line x1="444" y1="170" x2="532" y2="170"/><line x1="444" y1="230" x2="532" y2="230"/>
+              <line x1="470" y1="262" x2="506" y2="262" stroke="#9a6a3c" stroke-width="2"/></g>
+            <!-- Schriftfeld -->
+            <line x1="4" y1="326" x2="556" y2="326"/><line x1="4" y1="358" x2="556" y2="358"/>
+            <line x1="130" y1="296" x2="130" y2="392"/><line x1="290" y1="296" x2="290" y2="392"/><line x1="420" y1="296" x2="420" y2="392"/>
+          </g>
+          <g font-family="Segoe UI, Arial, sans-serif" fill="#1f1d1a">
+            <text x="14" y="316" font-size="9">Refugium 18Raster</text>
+            <text x="14" y="346" font-size="7.5" fill="#5f594f">Höhe · Breite · Tiefe</text>
+            <text x="14" y="378" font-size="7.5" fill="#5f594f">Drehtüren · Softschübe</text>
+            <text x="140" y="316" font-size="7.5" fill="#5f594f">GRIFF · Front · Korpus</text>
+            <text x="300" y="316" font-size="8" font-weight="700" letter-spacing="2">CRAMER</text>
+            <text x="300" y="334" font-size="8" font-weight="300" letter-spacing="2" fill="#5f594f">PLANER</text>
+            <text x="430" y="316" font-size="7.5" fill="#5f594f">Kunde</text>
+            <text x="430" y="346" font-size="7.5" fill="#5f594f">Auftragsnummer</text>
+            <text x="430" y="378" font-size="7.5" fill="#5f594f">Möbelsoftnummer</text>
+          </g>
+        </svg>
+      </div>
+      <div class="zaehler">04 / 11</div>
+    </section>
+
+    <!-- 5 · STAMMDATEN -->
+    <section class="folie" aria-label="Stammdatenverwaltung">
+      <div class="marke">Das Herzstück des Systems</div>
+      <h2>Die Stammdatenverwaltung.</h2>
+      <p class="lead">Alles, was der Planer weiß, steht an einer einzigen Stelle — und wird dort ohne Programmierkenntnisse gepflegt.</p>
+      <div class="stamm">
+        <div class="teile">
+          <div class="teil"><b>01</b><div><strong>Programme</strong><span>Die Möbelserien, z. B. Refugium, Velare, Atrium (9 Programme)</span></div></div>
+          <div class="teil"><b>02</b><div><strong>Maße</strong><span>Raster, Breiten, Tiefen — und was daraus folgt</span></div></div>
+          <div class="teil"><b>03</b><div><strong>Ausführungen</strong><span>Materialien, Oberflächen, Preisgruppen</span></div></div>
+          <div class="teil"><b>04</b><div><strong>Preise &amp; Aufpreise</strong><span>2.090 Preiszeilen nach 6 Preisarten — Festpreis, Stufenpreis, maßgenau, Festpreis + laufender Meter, Aufschlag, auf Anfrage</span></div></div>
+          <div class="teil" style="border-bottom:0"><b>05</b><div><strong>Zubehör &amp; Ausstattung</strong><span>Böden, Kleiderstangen, Container, Beleuchtung, Griffe</span></div></div>
+        </div>
+        <div>
+          <div class="kasten">
+            <h3>So ist eine Artikelnummer aufgebaut</h3>
+            <div class="nummer" aria-label="30 – 012 – 0011">30<em>–</em>012<em>–</em>0011</div>
+            <div class="nummern-erkl">
+              <div><b>30</b>Teileart<br>hier: Frontausstattung</div>
+              <div><b>012</b>Auswahlliste<br>hier: Griff</div>
+              <div><b>0011</b>laufende Nummer<br>in dieser Liste</div>
+            </div>
+            <p class="klein" style="margin-top:18px">Schon an der Nummer erkennt man, wohin ein Artikel gehört. Die vollständige Systematik steht im <strong>Handbuch</strong> im Admin-Bereich.</p>
+          </div>
+          <p style="margin-top:22px; font-size:25px; line-height:1.45">Jede Änderung wird <strong>vor dem Speichern als Vorschau</strong> gezeigt und gilt danach auf allen Geräten.</p>
+        </div>
+      </div>
+      <div class="zaehler">05 / 11</div>
+    </section>
+
+    <!-- 6 · ROLLEN -->
+    <section class="folie" aria-label="Rollenmodell und Schutz im Alltag">
+      <div class="marke">Rollenmodell &amp; Schutz im Alltag</div>
+      <h2>Zwei Rollen, klare Aufgaben.</h2>
+      <div class="raster rollen">
+        <div class="kasten rolle">
+          <div class="kopf"><i>B</i><h3 style="margin:0">Berater-Zugang</h3></div>
+          <ul class="strich">
+            <li>Möbel konfigurieren, Varianten anlegen, Entwürfe duplizieren</li>
+            <li>Preis und Zeichnung live sehen</li>
+            <li>Angebot und AV-Übergabe-PDF erstellen, an die AV senden</li>
+            <li>Eigene Entwürfe verwalten; Entwürfe von Kollegen einsehen und als Kopie übernehmen</li>
+          </ul>
+        </div>
+        <div class="kasten rolle" style="border-color:var(--eiche);border-width:3px">
+          <div class="kopf"><i>A</i><h3 style="margin:0">Admin-Zugang</h3></div>
+          <ul class="strich">
+            <li>Stammdaten pflegen, Preise und Artikel aktualisieren</li>
+            <li>Texte und Oberfläche bearbeiten und mit Versionsnummer veröffentlichen</li>
+            <li>Berater anlegen, verwalten und Passwörter vergeben</li>
+            <li>Betrieb steuern: Wartungsmodus, Registrierungs-Regeln</li>
+          </ul>
+        </div>
+      </div>
+      <div class="schutz">
+        <div><b>Auto-Speichern</b>Zwei Sekunden nach der letzten Eingabe — nichts geht verloren.</div>
+        <div><b>Papierkorb</b>Gelöschtes bleibt 30 Tage wiederherstellbar; löschen darf nur der Ersteller.</div>
+        <div><b>Eingefrorene Preise</b>Ein abgeschlossener Auftrag behält seinen Preisstand, auch wenn sich Preise später ändern.</div>
+        <div><b>Gleichzeitige Änderung</b>Wird ein Entwurf von zwei Personen bearbeitet, überschreibt keiner den anderen unbemerkt.</div>
+      </div>
+      <div class="zaehler">06 / 11</div>
+    </section>
+
+    <!-- 7 · HINTERGRUND -->
+    <section class="folie" aria-label="Wie das System im Hintergrund funktioniert">
+      <div class="marke">Wie das System im Hintergrund funktioniert</div>
+      <h2>Ein Schaufenster und ein Lager.</h2>
+      <p class="lead">Der Planer braucht keinen eigenen Server im Haus. Zwei bewährte Dienste teilen sich die Arbeit.</p>
+      <div class="kette">
+        <div class="kasten">
+          <div class="tag">Die Berater</div>
+          <svg class="icon" viewBox="0 0 76 76" fill="none" stroke="#9a6a3c" stroke-width="2.4" aria-hidden="true"><rect x="12" y="14" width="52" height="36" rx="3"/><line x1="6" y1="58" x2="70" y2="58"/><line x1="28" y1="50" x2="26" y2="58"/><line x1="48" y1="50" x2="50" y2="58"/></svg>
+          <p>Laptop oder iPad mit Internetverbindung — ein Link genügt, nichts muss installiert werden.</p>
+        </div>
+        <div class="pf" aria-hidden="true">→</div>
+        <div class="kasten mitte">
+          <div class="tag">Vercel — das „Schaufenster"</div>
+          <svg class="icon" viewBox="0 0 76 76" fill="none" stroke="#9a6a3c" stroke-width="2.4" aria-hidden="true"><path d="M10 66V30l28-18 28 18v36z"/><rect x="24" y="36" width="28" height="30"/><line x1="38" y1="36" x2="38" y2="66"/></svg>
+          <ul class="strich">
+            <li>Zeigt den Planer an — weltweit schnell</li>
+            <li>Passt sich bei vielen gleichzeitigen Nutzern automatisch an</li>
+            <li>Keine eigenen Server, keine Wartung im Haus</li>
+            <li>Sofort erreichbar über den öffentlichen Web-Link</li>
+          </ul>
+        </div>
+        <div class="pf" aria-hidden="true">⇄</div>
+        <div class="kasten rechts">
+          <div class="tag">Supabase — das „digitale Lager"</div>
+          <svg class="icon" viewBox="0 0 76 76" fill="none" stroke="#9a6a3c" stroke-width="2.4" aria-hidden="true"><ellipse cx="38" cy="18" rx="24" ry="8"/><path d="M14 18v40c0 4.4 10.7 8 24 8s24-3.600 24-8V18"/><path d="M14 38c0 4.4 10.7 8 24 8s24-3.600 24-8"/></svg>
+          <ul class="strich">
+            <li>Bewahrt Stammdaten, Entwürfe und Benutzerkonten auf</li>
+            <li>Professionelle Datenbank, Verbindung verschlüsselt</li>
+            <li>Änderungen eines Administrators erscheinen auf allen Geräten</li>
+            <li>Eng mit dem Planer verzahnt: Anmeldung, Speichern und Abgleich aus einer Hand</li>
+          </ul>
+        </div>
+      </div>
+      <div class="zaehler">07 / 11</div>
+    </section>
+
+    <!-- 8 · BETRIEB & HANDLUNGSBEDARF -->
+    <section class="folie" aria-label="Betrieb und Handlungsbedarf">
+      <div class="marke">Wichtiger Hinweis zum Betrieb</div>
+      <h2>Handlungsbedarf im Betrieb.</h2>
+      <p class="lead" style="font-size:30px">Vom Testbetrieb in den Dauerbetrieb — drei Punkte.</p>
+      <div class="raster dreier">
+        <div class="kasten">
+          <h3>Heute: Testumgebung</h3>
+          <ul class="strich">
+            <li>Kostenlose Tarife (Supabase Free, Vercel Hobby)</li>
+            <li>Die Datenbank <strong>pausiert sich bei Inaktivität</strong> (nach etwa einer Woche ohne Nutzung)</li>
+            <!-- PRÜFEN vor dem Termin: Restlaufzeit im Supabase-Dashboard ablesen; hier steht der Stand laut Projektteam (ca. 2 Monate). -->
+            <li>Pausiert sie, ist sie nur <strong>begrenzte Zeit</strong> wiederherstellbar (bis zu 90 Tage*) — Restlaufzeit nach aktuellem Stand: <strong>ca. 2 Monate</strong></li>
+            <li>Begrenzte Kapazität, keine Tages-Backups; Vercel Hobby nur für nicht-kommerzielle Nutzung</li>
+          </ul>
+        </div>
+        <div class="kasten betont">
+          <h3>Unsere Empfehlung: Pro-Tarife</h3>
+          <div class="preis">≈ 45 $<small> / Monat</small></div>
+          <p class="klein" style="margin-bottom:14px">Supabase Pro ca. 25 $ + Vercel Pro ca. 20 $ — zzgl. eventueller Nutzungsgebühren</p>
+          <ul class="strich">
+            <li><strong>Tägliche Backups</strong> der Daten</li>
+            <li>Wird <strong>nie wegen Inaktivität pausiert</strong> — jederzeit verfügbar</li>
+            <li>Ausreichend Kapazität für alle Berater gleichzeitig</li>
+            <li>Gewerbliche Nutzung ausdrücklich erlaubt</li>
+          </ul>
+        </div>
+        <div class="kasten">
+          <h3>Zusätzlich empfohlen</h3>
+          <ul class="strich">
+            <li><strong>Eigene Passwörter</strong> für alle Konten, auch für den Hauptadministrator</li>
+            <li><strong>Zugriffsschutz ausbauen:</strong> Heute melden sich Berater in der Anwendung an. Nächster Ausbau: persönliche Anmeldung auch in der Datenbank — dann ist technisch erzwungen, dass jeder nur eigene Entwürfe sieht</li>
+            <li><strong>Datenschutz:</strong> Verträge zur Auftragsverarbeitung mit beiden Anbietern</li>
+          </ul>
+        </div>
+      </div>
+      <p class="klein fuss">* Frist und Preise nach Angabe der Anbieter; maßgeblich ist der aktuelle Stand im jeweiligen Kundenkonto. Der Wechsel erfolgt in der Abrechnungsseite des Anbieters — am Planer selbst ändert sich nichts.</p>
+      <div class="zaehler">08 / 11</div>
+    </section>
+
+    <!-- 9 · ÜBERGABE-OPTIONEN -->
+    <section class="folie" aria-label="Übergabe-Optionen">
+      <div class="marke">Wie es ab heute weitergeht</div>
+      <h2>Zwei Wege der Übernahme.</h2>
+      <div class="raster optionen">
+        <div class="kasten">
+          <div class="buchst">A</div>
+          <h3>Vollständige Übertragung</h3>
+          <ul class="strich">
+            <li>Konten und Zugänge (Datenbank, Hosting, Quellcode) gehen auf Cramer Möbel + Design über</li>
+            <li>Cramer ist Eigentümer und trägt die Kosten</li>
+            <li>Wir übergeben Anleitung und Zugänge und stehen für Rückfragen zur Verfügung</li>
+          </ul>
+          <div class="eignung"><strong>Passt, wenn</strong> Cramer die Technik künftig selbst oder mit eigenem IT-Partner betreibt — 100 % Eigenregie.</div>
+        </div>
+        <div class="kasten" style="border-color:var(--eiche);border-width:3px">
+          <div class="buchst">B</div>
+          <h3>Eigentum bei Cramer, Betreuung durch uns</h3>
+          <ul class="strich">
+            <li>Die Konten gehören Cramer; Zahlungsmittel und Rechnungsadresse hinterlegt Cramer selbst</li>
+            <li>Wir werden als Mitglied eingeladen und betreiben auf Wunsch Hosting, Datenbank und Support weiter</li>
+            <li>Leistungsumfang und Vergütung werden vorab vereinbart</li>
+          </ul>
+          <div class="eignung"><strong>Passt, wenn</strong> Cramer sich um die Technik nicht kümmern möchte — und jederzeit selbst die Kontrolle behält.</div>
+        </div>
+      </div>
+      <p class="klein fuss">Bei beiden Wegen gehören die Umstellung auf die Pro-Tarife (Folie 8) und die Passwort-Umstellung zur Übergabe. Eine Schritt-für-Schritt-Anleitung liegt vor (Übergabe-Runbook).</p>
+      <div class="zaehler">09 / 11</div>
+    </section>
+
+    <!-- 10 · AUSBLICK -->
+    <section class="folie" aria-label="Ausblick">
+      <div class="marke">Ausblick · Phase 2 · optional</div>
+      <h2>Was noch möglich wäre.</h2>
+      <p class="lead" style="font-size:30px">Unverbindlich gedacht — das Fundament trägt jede dieser Ideen.</p>
+      <div class="raster ausblick">
+        <div class="kasten"><div class="nr">01</div><h3>Anbindung ans Warenwirtschaftssystem</h3><p>Der abgeschlossene Auftrag wandert automatisch in die Bestellung — ohne erneutes Abtippen.</p></div>
+        <div class="kasten"><div class="nr">02</div><h3>3D-Visualisierung</h3><p>Der Kunde sieht sein Möbel räumlich und kann es im Gespräch drehen — zusätzlich zur Konstruktionszeichnung.</p></div>
+        <div class="kasten"><div class="nr">03</div><h3>Preislisten-Update per Knopfdruck</h3><p>Eine neue Preisliste wird eingelesen, geprüft und mit einer Änderungsübersicht übernommen.</p></div>
+        <div class="kasten"><div class="nr">04</div><h3>Kunden-Vorschau</h3><p>Der Kunde erhält einen Link auf seine Konfiguration und kann sie in Ruhe ansehen — ohne Zugang zur Beratung.</p></div>
+        <div class="kasten"><div class="nr">05</div><h3>Persönliche Anmeldung &amp; Rechte</h3><p>Jeder Berater meldet sich persönlich an; die Datenbank erzwingt, wer was sehen und ändern darf.</p></div>
+        <div class="kasten"><div class="nr">06</div><h3>Weitere Programme in voller Tiefe</h3><p>Die Programme neben Refugium erhalten dieselbe Konfigurations- und Zeichentiefe.</p></div>
+      </div>
+      <div class="zaehler">10 / 11</div>
+    </section>
+
+    <!-- 11 · ABSCHLUSS -->
+    <section class="folie dunkel abschluss" aria-label="Projektabschluss und Dank">
+      <div class="marke">Projektabschluss</div>
+      <h2>Vielen Dank für das Vertrauen.</h2>
+      <p class="lead" style="max-width:1400px">Der CRAMER PLANER ist fertig, geprüft und bereit für den Einsatz. Das übergeben wir Ihnen heute:</p>
+      <div class="gegeben">
+        <div><b>Live-Link</b><span>Der Planer im Betrieb, für alle Berater erreichbar</span></div>
+        <div><b>Admin-Zugänge</b><span>Administrator-Konten und Anleitung zur Passwort-Umstellung</span></div>
+        <div><b>Quellcode</b><span>Das vollständige Repository mit allen Prüfskripten</span></div>
+        <div><b>Handbuch</b><span>Im Admin-Bereich, dazu das Übergabe-Runbook für den Betrieb</span></div>
+      </div>
+      <p class="kontakt"><strong>Fragen?</strong> Jetzt ist der richtige Moment.<br>
+        Für künftige Weiterentwicklungen:<br>
+        <strong id="kontakt-name"></strong> · <span id="kontakt-mail"></span> · <span id="kontakt-tel"></span></p>
+      <div class="zaehler">11 / 11</div>
+    </section>
+
+  </div>
+</div>
+
+<div class="leiste" aria-hidden="true"><i id="fortschritt"></i></div>
+<button class="knopf" id="zurueck" aria-label="Vorherige Folie" title="Zurück (←)">‹</button>
+<button class="knopf" id="voll" aria-label="Vollbild umschalten" title="Vollbild (F)">⛶</button>
+<button class="knopf" id="weiter" aria-label="Nächste Folie" title="Weiter (→)">›</button>
+<div class="hilfe" id="hilfe">← → blättern · F Vollbild · Pos1/Ende · Zahlen springen</div>
+
+<script>
+  /* ─── Kontaktdaten für künftige Weiterentwicklungen (Folie 11) ─── */
+  const KONTAKT = { name: 'Sarib Khan & Johannes Wassermann', email: 'ksarib02@gmail.com', telefon: '+49 151 68595349' };
+  /* ───────────────────────────────────────────────────────────────────────────────── */
+
+  (function () {
+    const folien = Array.from(document.querySelectorAll('.folie'));
+    const buehne = document.getElementById('buehne');
+    const balken = document.getElementById('fortschritt');
+    const hilfe = document.getElementById('hilfe');
+    let aktuell = 0;
+
+    // Kontakt: leere Felder fallen auf, damit sie vor dem Termin nicht vergessen werden
+    [['kontakt-name', KONTAKT.name, '[Ansprechpartner]'], ['kontakt-mail', KONTAKT.email, '[E-Mail]'], ['kontakt-tel', KONTAKT.telefon, '[Telefon]']].forEach(function (z) {
+      const el = document.getElementById(z[0]);
+      el.textContent = z[1] || z[2];
+      if (!z[1]) el.className = 'offen-eintragen';
+    });
+
+    function anpassen() {
+      const s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+      buehne.style.transform = 'scale(' + s + ')';
+    }
+
+    function zeige(i, push) {
+      i = Math.max(0, Math.min(folien.length - 1, i));
+      folien.forEach(function (f, n) {
+        f.classList.toggle('aktiv', n === i);
+        f.classList.toggle('vor', n < i);
+        f.setAttribute('aria-hidden', n === i ? 'false' : 'true');
+      });
+      aktuell = i;
+      balken.style.width = ((i + 1) / folien.length * 100) + '%';
+      if (push !== false) { try { history.replaceState(null, '', '#' + (i + 1)); } catch (e) {} }
+    }
+
+    function vorwaerts() { zeige(aktuell + 1); }
+    function rueckwaerts() { zeige(aktuell - 1); }
+    function vollbild() {
+      if (!document.fullscreenElement) { (document.documentElement.requestFullscreen || function () {}).call(document.documentElement); }
+      else { document.exitFullscreen(); }
+    }
+
+    document.addEventListener('keydown', function (e) {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      switch (e.key) {
+        case 'ArrowRight': case 'PageDown': case ' ': case 'Enter': e.preventDefault(); vorwaerts(); break;
+        case 'ArrowLeft': case 'PageUp': case 'Backspace': e.preventDefault(); rueckwaerts(); break;
+        case 'Home': zeige(0); break;
+        case 'End': zeige(folien.length - 1); break;
+        case 'f': case 'F': vollbild(); break;
+        default:
+          if (/^[1-9]$/.test(e.key)) zeige(Number(e.key) - 1);
+      }
+    });
+    document.getElementById('weiter').addEventListener('click', vorwaerts);
+    document.getElementById('zurueck').addEventListener('click', rueckwaerts);
+    document.getElementById('voll').addEventListener('click', vollbild);
+
+    // Wischen auf Touch-Geräten
+    let startX = null;
+    document.addEventListener('touchstart', function (e) { startX = e.touches[0].clientX; }, { passive: true });
+    document.addEventListener('touchend', function (e) {
+      if (startX === null) return;
+      const dx = e.changedTouches[0].clientX - startX; startX = null;
+      if (Math.abs(dx) > 60) (dx < 0 ? vorwaerts : rueckwaerts)();
+    }, { passive: true });
+
+    window.addEventListener('resize', anpassen);
+    window.addEventListener('hashchange', function () { const n = parseInt(location.hash.slice(1), 10); if (n) zeige(n - 1, false); });
+
+    anpassen();
+    const start = parseInt(location.hash.slice(1), 10);
+    zeige(start ? start - 1 : 0, false);
+    hilfe.classList.add('zeigen'); setTimeout(function () { hilfe.classList.remove('zeigen'); }, 3500);
+  })();
+</script>
+</body>
+</html>

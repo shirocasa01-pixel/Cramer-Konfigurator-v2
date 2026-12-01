@@ -12,11 +12,13 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import type { Draft } from '../types'
 import { freieEntwurfsnummer } from '../lib/id'
 import {
+  EntwurfKonflikt,
   deleteProject,
   getAllProjects,
   isSupabaseConfigured,
   loadProject,
   saveProject,
+  vergissBasis,
 } from '../lib/supabaseProjects'
 import { friereBeimSpeichernEin, ohneSnapshot } from '../lib/pricingSnapshot'
 import { aktualisiereSystem } from '../lib/systemSync'
@@ -351,18 +353,51 @@ export function DraftProvider({ children }: { children: ReactNode }) {
       }
       if (!opts.still) setCloudSaving(true)
       try {
-        const row = await saveProject({
-          configuration: entry,
-          projectName: entry.variantLabel?.trim() || entry.customerName.trim() || entry.id,
-        })
-        // Den zurückgelesenen Stand in die Übersicht übernehmen, statt neu zu laden —
-        // spart eine Abfrage und hält die Liste trotzdem konsistent mit der Datenbank.
-        setRemoteDrafts((list) => [
-          row.configuration,
-          ...list.filter((item) => item.id !== row.configuration.id),
-        ])
-        if (!opts.still) showToast(`Entwurf ${entry.id} in Supabase gespeichert.`)
-        return true
+        let aktuell = entry
+        for (let versuch = 0; ; versuch++) {
+          try {
+            const row = await saveProject({
+              configuration: aktuell,
+              projectName: aktuell.variantLabel?.trim() || aktuell.customerName.trim() || aktuell.id,
+            })
+            // Den zurückgelesenen Stand in die Übersicht übernehmen, statt neu zu laden —
+            // spart eine Abfrage und hält die Liste trotzdem konsistent mit der Datenbank.
+            setRemoteDrafts((list) => [
+              row.configuration,
+              ...list.filter((item) => item.id !== row.configuration.id),
+            ])
+            if (!opts.still) showToast(`Entwurf ${aktuell.id} in Supabase gespeichert.`)
+            return true
+          } catch (fehler) {
+            if (!(fehler instanceof EntwurfKonflikt)) throw fehler
+            if (fehler.art === 'nummer' && versuch < 3) {
+              // Die Nummer gehört schon einem anderen Berater: eine freie vergeben, statt dessen
+              // Entwurf zu überschreiben. Gegen den FRISCHEN Stand der Datenbank prüfen.
+              const belegt = new Set((await getAllProjects()).map((item) => item.id))
+              const alt = aktuell.id
+              const neu = freieEntwurfsnummer(aktuell.consultant, belegt)
+              aktuell = { ...aktuell, id: neu }
+              setDraft((prev) => (prev?.id === alt ? { ...prev, id: neu } : prev))
+              showToast(`Die Entwurfsnummer ${alt} war schon vergeben — Ihr Entwurf heißt jetzt ${neu}.`)
+              continue
+            }
+            // Jemand anderes hat diesen Entwurf zwischenzeitlich geändert: nichts überschreiben,
+            // stattdessen dessen Stand laden (damit Auto-Speichern nicht endlos kollidiert).
+            vergissBasis(entry.id)
+            showToast(
+              `${fehler.message} Ihre letzte Änderung wurde nicht gespeichert, damit nichts überschrieben wird — der aktuelle Stand wird geladen.`,
+              'error',
+            )
+            try {
+              const frisch = await loadProject(entry.id)
+              setDraft((prev) => (prev?.id === entry.id ? frisch : prev))
+              setRemoteDrafts((list) => [frisch, ...list.filter((item) => item.id !== entry.id)])
+            } catch {
+              /* Netzwerk weg: der nächste Speicherversuch meldet es erneut */
+            }
+            return false
+          }
+        }
       } catch (error) {
         showToast(`Speichern fehlgeschlagen — Supabase meldet: ${(error as Error).message}`, 'error')
         return false
@@ -506,28 +541,43 @@ export function DraftProvider({ children }: { children: ReactNode }) {
     })()
   }, [remoteDrafts])
 
+  /**
+   * Doppelklick-Schutz: Läuft zu einem Schlüssel schon ein Vorgang, bekommt der zweite Klick
+   * dasselbe Ergebnis, statt ihn ein zweites Mal zu starten (Duplikate, doppelte Meldungen).
+   */
+  const laufend = useRef(new Map<string, Promise<unknown>>())
+  const einmalig = useCallback(<T,>(schluessel: string, vorgang: () => Promise<T>): Promise<T> => {
+    const vorhanden = laufend.current.get(schluessel)
+    if (vorhanden) return vorhanden as Promise<T>
+    const lauf = vorgang().finally(() => laufend.current.delete(schluessel))
+    laufend.current.set(schluessel, lauf)
+    return lauf
+  }, [])
+
   const saveDraft = useCallback<DraftContextValue['saveDraft']>(async () => {
     if (!draft) return false
-    return pushToCloud(draft)
-  }, [draft, pushToCloud])
+    return einmalig(`speichern:${draft.id}`, () => pushToCloud(draft))
+  }, [draft, pushToCloud, einmalig])
 
   const finalizeDraft = useCallback<DraftContextValue['finalizeDraft']>(async () => {
     if (!draft) return false
-    // Vor dem Einfrieren den neuesten Preisstand aus Supabase holen: Der Snapshot soll
-    // die Preise enthalten, die JETZT gelten — auch wenn ein Administrator sie eben erst
-    // auf einem anderen Gerät geändert hat.
-    await aktualisiereSystem()
-    // Hier wird der Preisstand eingefroren — und zwar VOR dem Setzen des lokalen
-    // Zustands. Täte man das erst in `saveProject`, trüge die Datenbank den
-    // Snapshot und der lokale Entwurf nicht; beim nächsten Rendern zeigte der
-    // frisch abgeschlossene Auftrag dann noch live gerechnete Preise.
-    const finalized = friereBeimSpeichernEin({
-      ...draft,
-      finalizedAt: draft.finalizedAt ?? new Date().toISOString(),
+    return einmalig(`abschliessen:${draft.id}`, async () => {
+      // Vor dem Einfrieren den neuesten Preisstand aus Supabase holen: Der Snapshot soll
+      // die Preise enthalten, die JETZT gelten — auch wenn ein Administrator sie eben erst
+      // auf einem anderen Gerät geändert hat.
+      await aktualisiereSystem()
+      // Hier wird der Preisstand eingefroren — und zwar VOR dem Setzen des lokalen
+      // Zustands. Täte man das erst in `saveProject`, trüge die Datenbank den
+      // Snapshot und der lokale Entwurf nicht; beim nächsten Rendern zeigte der
+      // frisch abgeschlossene Auftrag dann noch live gerechnete Preise.
+      const finalized = friereBeimSpeichernEin({
+        ...draft,
+        finalizedAt: draft.finalizedAt ?? new Date().toISOString(),
+      })
+      setDraft(finalized)
+      return pushToCloud(finalized)
     })
-    setDraft(finalized)
-    return pushToCloud(finalized)
-  }, [draft, pushToCloud])
+  }, [draft, pushToCloud, einmalig])
 
   const loadDraft = useCallback<DraftContextValue['loadDraft']>(
     async (id) => {
@@ -548,7 +598,7 @@ export function DraftProvider({ children }: { children: ReactNode }) {
    * jederzeit. Endgültig entfernt wird erst über „Papierkorb leeren".
    */
   const trashDraft = useCallback<DraftContextValue['trashDraft']>(
-    async (id) => {
+    (id) => einmalig(`papierkorb:${id}`, async () => {
       const quelle = remoteDrafts.find((item) => item.id === id) ?? (draft?.id === id ? draft : undefined)
       if (!quelle) return false
       // Zweite Absicherung hinter dem ausgeblendeten Knopf im Dashboard.
@@ -566,13 +616,13 @@ export function DraftProvider({ children }: { children: ReactNode }) {
       setDraft((prev) => (prev?.id === id ? null : prev))
       showToast(`Entwurf ${id} in den Papierkorb verschoben.`)
       return true
-    },
-    [remoteDrafts, draft, pushToCloud, showToast, user?.id],
+    }),
+    [remoteDrafts, draft, pushToCloud, showToast, user?.id, einmalig],
   )
 
   /** Holt einen Entwurf aus dem Papierkorb zurück in die Übersicht. */
   const restoreDraft = useCallback<DraftContextValue['restoreDraft']>(
-    async (id) => {
+    (id) => einmalig(`wiederherstellen:${id}`, async () => {
       const quelle = remoteDrafts.find((item) => item.id === id)
       if (!quelle) return false
       if (!isAdmin && !gehoertNutzer(quelle, user?.id)) return false
@@ -580,8 +630,8 @@ export function DraftProvider({ children }: { children: ReactNode }) {
       const ok = await pushToCloud(wiederhergestellt as Draft, { still: true })
       if (ok) showToast(`Entwurf ${id} wiederhergestellt.`)
       return ok
-    },
-    [remoteDrafts, pushToCloud, showToast, isAdmin, user?.id],
+    }),
+    [remoteDrafts, pushToCloud, showToast, isAdmin, user?.id, einmalig],
   )
 
   /**
@@ -650,7 +700,7 @@ export function DraftProvider({ children }: { children: ReactNode }) {
   )
 
   const duplicateDraft = useCallback<DraftContextValue['duplicateDraft']>(
-    async (id) => {
+    (id) => einmalig(`duplizieren:${id}`, async () => {
       const source = savedDrafts.find((item) => item.id === id)
       if (!source) return null
       // Tiefe Kopie – alle Draft-Daten sind JSON-serialisierbar (Supabase-/Export-tauglich).
@@ -678,8 +728,8 @@ export function DraftProvider({ children }: { children: ReactNode }) {
       // erst beim Auto-Speichern entsteht.
       await pushToCloud(offeneKopie, { still: true })
       return offeneKopie
-    },
-    [savedDrafts, pushToCloud, user, belegteNummern],
+    }),
+    [savedDrafts, pushToCloud, user, belegteNummern, einmalig],
   )
 
   const value = useMemo<DraftContextValue>(

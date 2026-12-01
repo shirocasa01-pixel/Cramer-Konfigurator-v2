@@ -4,7 +4,7 @@ export const support = {
   intro: 'Bei technischen Problemen oder Rückfragen zur Konfiguration:',
   contacts: [
     { label: 'Arbeitsvorbereitung (AV)', value: 'av@cramer.de' },
-    { label: 'IT-Support', value: '+49 40 000 000' },
+    { label: 'IT-Support (Entwickler-Team)', value: '+49 151 68595349' },
   ],
   hint: 'Ein bereits begonnener Entwurf bleibt lokal gespeichert und geht nicht verloren.',
 } as const

@@ -23,6 +23,11 @@ interface ScanEntry {
 // Platzhalter-Store (siehe Hinweis oben).
 const store = new Map<string, ScanEntry>()
 
+// Scans sind flüchtig: nach 15 Minuten weg, und ein Bild über 8 MB wird abgewiesen — sonst wächst der
+// Speicher der warmen Instanz mit jedem Scan ungebremst.
+const LEBENSDAUER_MS = 15 * 60 * 1000
+const MAX_BILD_ZEICHEN = 8_000_000
+
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
@@ -40,11 +45,12 @@ export const config = { runtime: 'edge' }
 
 export default async function handler(req: Request): Promise<Response> {
   const url = new URL(req.url)
+  for (const [id, e] of store) if (Date.now() - e.at > LEBENSDAUER_MS) store.delete(id)
 
   if (req.method === 'POST') {
     try {
       const body = (await req.json()) as { draftId?: string; image?: string }
-      const ok = Boolean(body.draftId && body.image)
+      const ok = Boolean(body.draftId && body.image) && String(body.image).length <= MAX_BILD_ZEICHEN
       if (ok) store.set(String(body.draftId), { image: String(body.image), at: Date.now() })
       return json({ ok })
     } catch {
