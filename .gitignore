@@ -14,3 +14,6 @@ dist-ssr
 
 # Automatische Sicherungen der Stammdaten-Mappe (entstehen bei jeder Migration).
 Cramer-Stammdaten.backup-*.xlsx
+
+# Fertiges Uebergabe-Paket fuer den Kunden (wird lokal gebaut, nicht hochgeladen)
+CRAMER PLANER Konfigurator.zip
